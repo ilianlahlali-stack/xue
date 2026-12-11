@@ -3,13 +3,15 @@
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Brush, Camera, GraduationCap, Pencil, Play, Plus, Search, Trash2 } from "lucide-react";
-import { addCharacter, deleteCharacter, listCharacters, listWords, updateCharacter } from "@/lib/db";
+import { addCharacter, autoCategorizeQuietly, deleteCharacter, listCharacters, listWords, updateCharacter } from "@/lib/db";
 import { hasHanzi, matchesSearch, numbersToMarks, wordPinyin } from "@/lib/pinyin";
 import type { Character, Word } from "@/lib/types";
 import { Button, Chip, EmptyState, Input, Label, Page, PageHeader, Sheet, Spinner, Textarea } from "@/components/ui";
 import HanziWriterBoard, { type BoardHandle } from "@/components/HanziWriterBoard";
 import SpeakButton from "@/components/SpeakButton";
 import BulkAddCharacters from "@/components/BulkAddCharacters";
+import { AUTO_CATEGORIZE_FLAG } from "@/components/Categories";
+import { useStoredFlag } from "@/components/Quiz";
 
 export default function CharactersPage() {
   const [chars, setChars] = useState<Character[] | null>(null);
@@ -20,6 +22,7 @@ export default function CharactersPage() {
   const [notice, setNotice] = useState("");
   const [open, setOpen] = useState<Character | null>(null);
   const [onlyRadicals, setOnlyRadicals] = useState(false);
+  const [autoFile] = useStoredFlag(AUTO_CATEGORIZE_FLAG, true);
 
   useEffect(() => {
     listCharacters().then(setChars);
@@ -33,7 +36,11 @@ export default function CharactersPage() {
   );
 
   function saved(c: Character) {
-    // A character used on its own also becomes a word (database trigger): refresh them.
+    // A character used on its own also becomes a word (database trigger): refresh them,
+    // and let the AI file that new word in the categories that fit.
+    const before = chars?.find((x) => x.id === c.id);
+    const becameWord = !c.is_radical && (!before || before.is_radical);
+    if (becameWord && autoFile) autoCategorizeQuietly({ hanzi: [c.hanzi] });
     listWords().then(setWords);
     setChars((prev) => {
       const list = prev ?? [];

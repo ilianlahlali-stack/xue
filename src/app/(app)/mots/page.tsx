@@ -1,11 +1,22 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useState, type FormEvent } from "react";
-import { BookOpen, FolderPlus, GraduationCap, Plus, Search, Settings2, Sparkles, X } from "lucide-react";
-import { addCategory, addWordsToCategory, listCategories, listWords } from "@/lib/db";
+import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
+import { BookOpen, Check, FolderPlus, GraduationCap, Plus, Search, Settings2, Sparkles, Undo2, X } from "lucide-react";
+import {
+  addCategory,
+  addWordsToCategory,
+  autoCategorize,
+  autoCategorizeQuietly,
+  listCategories,
+  listWords,
+  removeCategoryLinks,
+  type AutoCategorizeRequest,
+  type AutoCategorizeResult,
+} from "@/lib/db";
 import { matchesSearch } from "@/lib/pinyin";
 import type { SearchMatch } from "@/lib/ai/search";
+import type { Assignment } from "@/lib/ai/categorize";
 import type { Category, Word } from "@/lib/types";
 import { Button, Chip, cx, EmptyState, Input, Page, PageHeader, Segmented, Sheet, Spinner } from "@/components/ui";
 import { CategoryManager, nextCategoryPosition } from "@/components/Categories";
@@ -17,6 +28,10 @@ import VocabTabs from "@/components/VocabTabs";
 type Filter = { type: "all" } | { type: "expressions" } | { type: "uncategorized" } | { type: "category"; id: string };
 type ThemeSearch = { query: string; matches: SearchMatch[] | null; error?: string };
 type Group = { key: string; title: string; icon?: string | null; words: Word[] };
+/** A bulk AI filing run, shown in place of the list until the user accepts or undoes it. */
+type Filing = { title: string; request: AutoCategorizeRequest; result: AutoCategorizeResult | null; error?: string };
+/** The AI filed a word that was just added. */
+type Filed = { word: Word; added: Assignment[] };
 
 export default function WordsPage() {
   const [words, setWords] = useState<Word[] | null>(null);
@@ -27,6 +42,9 @@ export default function WordsPage() {
   const [editing, setEditing] = useState<Word | "new" | null>(null);
   const [managing, setManaging] = useState(false);
   const [theme, setTheme] = useState<ThemeSearch | null>(null);
+  const [filing, setFiling] = useState<Filing | null>(null);
+  const [filed, setFiled] = useState<Filed | null>(null);
+  const closeFiled = useCallback(() => setFiled(null), []);
 
   function reload() {
     listWords().then(setWords);
@@ -70,12 +88,54 @@ export default function WordsPage() {
     return out;
   }, [grouped, filter, query, visible, sortedCategories]);
 
-  function saved(word: Word) {
+  function saved(word: Word, fileWithAi: boolean) {
     setWords((prev) => {
       const list = prev ?? [];
       return list.some((w) => w.id === word.id) ? list.map((w) => (w.id === word.id ? word : w)) : [word, ...list];
     });
     setEditing(null);
+    if (fileWithAi) {
+      autoCategorizeQuietly({ wordIds: [word.id] }).then((added) => {
+        if (!added.length) return;
+        applyLinks(added, "add");
+        setFiled({ word, added });
+      });
+    }
+  }
+
+  /** Mirrors category links added or removed on the server in the local list. */
+  function applyLinks(links: Assignment[], action: "add" | "remove") {
+    const byWord = new Map(links.map((l) => [l.word_id, l.category_ids]));
+    setWords((prev) =>
+      (prev ?? []).map((w) => {
+        const ids = byWord.get(w.id);
+        if (!ids) return w;
+        const category_ids =
+          action === "add" ? [...new Set([...w.category_ids, ...ids])] : w.category_ids.filter((id) => !ids.includes(id));
+        return { ...w, category_ids };
+      })
+    );
+  }
+
+  async function undoLinks(links: Assignment[]) {
+    await removeCategoryLinks(links);
+    applyLinks(links, "remove");
+  }
+
+  async function runFiling(title: string, request: AutoCategorizeRequest) {
+    setFiling({ title, request, result: null });
+    try {
+      const result = await autoCategorize(request);
+      applyLinks(result.added, "add");
+      setFiling({ title, request, result });
+    } catch (err) {
+      setFiling({ title, request, result: null, error: err instanceof Error ? err.message : String(err) });
+    }
+  }
+
+  function closeFiling() {
+    setFiling(null);
+    if (filter.type === "uncategorized" && !(words ?? []).some((w) => w.category_ids.length === 0)) setFilter({ type: "all" });
   }
 
   async function searchTheme(e?: FormEvent) {
@@ -112,6 +172,7 @@ export default function WordsPage() {
     reload();
   }
 
+  const currentCategory = filter.type === "category" ? categoryById.get(filter.id) : undefined;
   const defaultKind = filter.type === "expressions" ? "expression" : "word";
   const defaultCategoryIds = filter.type === "category" ? [filter.id] : [];
 
@@ -188,7 +249,20 @@ export default function WordsPage() {
             </button>
           )}
 
-          {theme ? (
+          {filing ? (
+            <FilingResults
+              filing={filing}
+              words={words}
+              categoryById={categoryById}
+              onOpen={setEditing}
+              onContinue={() => runFiling(filing.title, filing.request)}
+              onUndo={async () => {
+                if (filing.result) await undoLinks(filing.result.added);
+                setFiling(null);
+              }}
+              onClose={closeFiling}
+            />
+          ) : theme ? (
             <ThemeResults
               theme={theme}
               words={words}
@@ -228,6 +302,23 @@ export default function WordsPage() {
                   <Settings2 size={14} /> Catégories
                 </button>
               </div>
+
+              {!query && filter.type === "uncategorized" && uncategorizedCount > 0 && (
+                <AiButton onClick={() => runFiling("Mots rangés par l'IA", { scope: "uncategorized" })}>
+                  Ranger ces {uncategorizedCount} mots dans mes catégories (IA)
+                </AiButton>
+              )}
+              {!query && currentCategory && (
+                <AiButton
+                  onClick={() =>
+                    runFiling(`Ajoutés à ${currentCategory.icon ? `${currentCategory.icon} ` : ""}${currentCategory.name}`, {
+                      categoryId: currentCategory.id,
+                    })
+                  }
+                >
+                  Compléter « {currentCategory.name} » avec mes autres mots (IA)
+                </AiButton>
+              )}
 
               {filter.type === "all" && !query && (
                 <div className="mb-4">
@@ -287,6 +378,19 @@ export default function WordsPage() {
           />
         )}
       </Sheet>
+
+      {filed && (
+        <FiledNotice
+          key={filed.word.id}
+          filed={filed}
+          categoryById={categoryById}
+          onUndo={async () => {
+            setFiled(null);
+            await undoLinks(filed.added);
+          }}
+          onClose={closeFiled}
+        />
+      )}
 
       <Sheet open={managing} onClose={() => setManaging(false)} title="Catégories">
         {managing && (
@@ -416,5 +520,136 @@ function ThemeResults({
         <WordGrid words={found} categoryById={categoryById} onOpen={onOpen} reasons={reasons} />
       )}
     </section>
+  );
+}
+
+function AiButton({ onClick, children }: { onClick: () => void; children: ReactNode }) {
+  return (
+    <button
+      onClick={onClick}
+      className="mb-4 inline-flex items-center gap-2 rounded-xl bg-warn-soft px-3 py-2 text-left text-sm text-warn transition hover:brightness-95"
+    >
+      <Sparkles size={16} className="shrink-0" /> {children}
+    </button>
+  );
+}
+
+function categoryNames(ids: string[], categoryById: Map<string, Category>) {
+  return ids
+    .map((id) => categoryById.get(id))
+    .filter((c): c is Category => Boolean(c))
+    .map((c) => `${c.icon ? `${c.icon} ` : ""}${c.name}`)
+    .join(" · ");
+}
+
+function FilingResults({
+  filing,
+  words,
+  categoryById,
+  onOpen,
+  onContinue,
+  onUndo,
+  onClose,
+}: {
+  filing: Filing;
+  words: Word[];
+  categoryById: Map<string, Category>;
+  onOpen: (word: Word) => void;
+  onContinue: () => void;
+  onUndo: () => Promise<void>;
+  onClose: () => void;
+}) {
+  const [undoing, setUndoing] = useState(false);
+  const { result } = filing;
+  const byId = new Map(words.map((w) => [w.id, w]));
+  const added = result?.added ?? [];
+  const found = added.map((a) => byId.get(a.word_id)).filter((w): w is Word => Boolean(w));
+  const reasons = new Map(added.map((a) => [a.word_id, `rangé dans ${categoryNames(a.category_ids, categoryById)}`]));
+
+  return (
+    <section className="flex flex-col gap-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <h2 className="flex flex-1 items-center gap-2 font-semibold">
+          <Sparkles size={18} className="text-warn" />
+          {filing.title}
+          {result && <span className="font-normal text-muted">· {found.length}</span>}
+        </h2>
+        {added.length > 0 && (
+          <Button
+            size="sm"
+            disabled={undoing}
+            onClick={async () => {
+              setUndoing(true);
+              await onUndo();
+            }}
+          >
+            <Undo2 size={15} /> Tout annuler
+          </Button>
+        )}
+        <Button size="sm" variant={result ? "primary" : "ghost"} onClick={onClose}>
+          {result ? <Check size={15} /> : <X size={15} />} {result ? "OK" : "Fermer"}
+        </Button>
+      </div>
+      {filing.error ? (
+        <p className="rounded-xl bg-accent-soft px-4 py-3 text-sm text-accent">{filing.error}</p>
+      ) : !result ? (
+        <div className="flex items-center gap-2 py-8 text-sm text-muted">
+          <Spinner /> L&apos;IA range tes mots…
+        </div>
+      ) : (
+        <>
+          <p className="text-sm text-muted">
+            {found.length
+              ? "Touche un mot pour changer ses catégories."
+              : `L'IA n'a trouvé aucune catégorie qui convienne parmi ${result.checked} mot${result.checked > 1 ? "s" : ""}.`}
+          </p>
+          {(result.remaining > 0 || (result.failed ?? 0) > 0) && (
+            <div className="flex flex-wrap items-center gap-2 rounded-xl bg-surface-2 px-3 py-2 text-sm">
+              <span className="flex-1">
+                {result.remaining > 0
+                  ? `Encore ${result.remaining} mot${result.remaining > 1 ? "s" : ""} à passer en revue.`
+                  : "Une partie des mots n'a pas pu être traitée."}
+              </span>
+              <Button size="sm" onClick={onContinue}>
+                <Sparkles size={15} /> Continuer
+              </Button>
+            </div>
+          )}
+          {found.length > 0 && <WordGrid words={found} categoryById={categoryById} onOpen={onOpen} reasons={reasons} />}
+        </>
+      )}
+    </section>
+  );
+}
+
+/** Small toast after a new word was filed automatically, with an undo. */
+function FiledNotice({
+  filed,
+  categoryById,
+  onUndo,
+  onClose,
+}: {
+  filed: Filed;
+  categoryById: Map<string, Category>;
+  onUndo: () => void;
+  onClose: () => void;
+}) {
+  useEffect(() => {
+    const timer = setTimeout(onClose, 9000);
+    return () => clearTimeout(timer);
+  }, [onClose]);
+  const ids = filed.added.flatMap((a) => a.category_ids);
+  return (
+    <div className="fixed inset-x-0 bottom-[calc(5.5rem+env(safe-area-inset-bottom))] z-40 flex justify-center px-4 md:bottom-6">
+      <div className="flex w-full max-w-md items-center gap-3 rounded-2xl border border-line bg-surface px-4 py-3 text-sm shadow-xl">
+        <Sparkles size={16} className="shrink-0 text-warn" />
+        <p className="min-w-0 flex-1">
+          <span className="font-medium text-accent">{filed.word.pinyin}</span> rangé dans {categoryNames(ids, categoryById)}
+        </p>
+        <Button size="sm" variant="ghost" onClick={onUndo}>
+          <Undo2 size={15} /> Annuler
+        </Button>
+      </div>
+    </div>
   );
 }

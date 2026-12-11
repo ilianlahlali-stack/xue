@@ -4,12 +4,13 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { ArrowLeft, Check, CircleCheck, CircleX, Lightbulb, Plus, Send, Sparkles, Trash2 } from "lucide-react";
-import { addGrammarFromPractice, addWord, deleteConversation, getConversation, listMessages, listWords } from "@/lib/db";
+import { addGrammarFromPractice, addWord, autoCategorizeQuietly, deleteConversation, getConversation, listMessages, listWords } from "@/lib/db";
 import { numbersToMarks } from "@/lib/pinyin";
 import type { NewGrammar, NewWord, PracticeReply } from "@/lib/ai/schema";
 import type { Conversation, Message } from "@/lib/types";
 import { Button, cx, Spinner } from "@/components/ui";
 import { useStoredFlag } from "@/components/Quiz";
+import { AUTO_CATEGORIZE_FLAG } from "@/components/Categories";
 import SpeakButton from "@/components/SpeakButton";
 
 export default function ChatPage() {
@@ -314,10 +315,13 @@ function AssistantTurn({
 
 function NewWordChip({ word, added, onAdded }: { word: NewWord; added: boolean; onAdded: (hanzi: string) => void }) {
   const [busy, setBusy] = useState(false);
+  const [autoFile] = useStoredFlag(AUTO_CATEGORIZE_FLAG, true);
   async function add() {
     setBusy(true);
     try {
-      await addWord({ hanzi: word.hanzi, pinyin: word.pinyin, translation: word.translation_fr, source: "practice" });
+      const saved = await addWord({ hanzi: word.hanzi, pinyin: word.pinyin, translation: word.translation_fr, source: "practice" });
+      // Filed in the user's categories in the background ("Verbes"…): no need to wait for it.
+      if (autoFile) autoCategorizeQuietly({ wordIds: [saved.id] });
     } catch (err) {
       // Already known (unique constraint): treat as added.
       if (!(err instanceof Error && err.message.includes("duplicate"))) {

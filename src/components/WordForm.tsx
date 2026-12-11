@@ -6,7 +6,8 @@ import { addWord, deleteWord, updateWord } from "@/lib/db";
 import { hasHanzi, numbersToMarks, wordPinyin } from "@/lib/pinyin";
 import type { Category, Word } from "@/lib/types";
 import { Button, Input, Label, Segmented, Textarea } from "@/components/ui";
-import { CategoryPicker } from "@/components/Categories";
+import { AUTO_CATEGORIZE_FLAG, CategoryPicker } from "@/components/Categories";
+import { useStoredFlag } from "@/components/Quiz";
 
 export default function WordForm({
   word,
@@ -22,7 +23,8 @@ export default function WordForm({
   defaultCategoryIds?: string[];
   categories: Category[];
   onCategoryCreated: (category: Category) => void;
-  onSaved: (word: Word) => void;
+  /** `autoCategorize`: a new word the AI should also file in the categories that fit. */
+  onSaved: (word: Word, autoCategorize: boolean) => void;
   onDeleted?: (id: string) => void;
 }) {
   const [kind, setKind] = useState<Word["kind"]>(word?.kind ?? defaultKind);
@@ -35,6 +37,7 @@ export default function WordForm({
   const [notes, setNotes] = useState(word?.notes ?? "");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const [auto, setAuto] = useStoredFlag(AUTO_CATEGORIZE_FLAG, true);
 
   const expression = kind === "expression";
 
@@ -57,7 +60,7 @@ export default function WordForm({
     };
     try {
       const saved = word ? await updateWord(word.id, input, categoryIds) : await addWord(input, categoryIds);
-      onSaved(saved);
+      onSaved(saved, !word && auto && categories.length > 0);
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       setError(message.includes("duplicate") ? "Déjà dans ta liste." : message);
@@ -129,6 +132,17 @@ export default function WordForm({
       <div>
         <Label>Catégories</Label>
         <CategoryPicker categories={categories} selected={categoryIds} onChange={setCategoryIds} onCreated={onCategoryCreated} />
+        {!word && categories.length > 0 && (
+          <label className="mt-2 flex items-center gap-3 rounded-xl bg-surface-2 px-3 py-2.5 text-sm">
+            <input
+              type="checkbox"
+              className="h-5 w-5 shrink-0 accent-[var(--accent)]"
+              checked={auto}
+              onChange={(e) => setAuto(e.target.checked)}
+            />
+            <span>✨ L&apos;IA le range aussi dans tes catégories qui conviennent (tu pourras corriger)</span>
+          </label>
+        )}
       </div>
       <label>
         <Label>{expression ? "Exemple d'usage, notes" : "Notes"}</Label>

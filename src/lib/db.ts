@@ -3,6 +3,7 @@ import { createClient } from "@/lib/supabase/client";
 import { review, type Grade } from "@/lib/srs";
 import { grammarRuleBlocks } from "@/lib/blocks";
 import type { NewGrammar } from "@/lib/ai/schema";
+import type { Assignment } from "@/lib/ai/categorize";
 import type { BackupDb } from "@/lib/backup";
 import type { Category, Character, Classifier, Conversation, GrammarSection, Message, ReviewCard, Word } from "@/lib/types";
 
@@ -75,6 +76,40 @@ export async function addWordsToCategory(wordIds: string[], categoryId: string) 
       .from("word_categories")
       .upsert(wordIds.map((word_id) => ({ word_id, category_id: categoryId })), { onConflict: "word_id,category_id", ignoreDuplicates: true })
   );
+}
+
+export type AutoCategorizeRequest = { wordIds: string[] } | { hanzi: string[] } | { scope: "uncategorized" } | { categoryId: string };
+export type AutoCategorizeResult = { added: Assignment[]; checked: number; remaining: number; failed?: number };
+
+/** Lets the AI file words in the user's existing categories. Only adds links; returns exactly what it added. */
+export async function autoCategorize(request: AutoCategorizeRequest): Promise<AutoCategorizeResult> {
+  const res = await fetch("/api/categorize", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(request),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error ?? `Erreur ${res.status}`);
+  return data as AutoCategorizeResult;
+}
+
+/** Same, but never fails loudly: used right after an add, where categories are a bonus. */
+export function autoCategorizeQuietly(request: AutoCategorizeRequest): Promise<Assignment[]> {
+  return autoCategorize(request)
+    .then((r) => r.added)
+    .catch(() => []);
+}
+
+/** Undoes an autoCategorize result. */
+export async function removeCategoryLinks(links: Assignment[]) {
+  const byCategory = new Map<string, string[]>();
+  for (const { word_id, category_ids } of links) {
+    for (const id of category_ids) byCategory.set(id, [...(byCategory.get(id) ?? []), word_id]);
+  }
+  const client = db();
+  for (const [categoryId, wordIds] of byCategory) {
+    check(await client.from("word_categories").delete().eq("category_id", categoryId).in("word_id", wordIds));
+  }
 }
 
 // ---------------------------------------------------------------- classifiers

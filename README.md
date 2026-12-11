@@ -40,6 +40,7 @@ It runs as a web app you can install on iPhone, Android (folded or unfolded fold
 - **Pinyin first**: pinyin is required and shown large; characters are optional and smaller, so you can save a word you only know orally.
 - Pinyin filled in automatically from characters; tone numbers accepted (`xue2sheng1` → `xuéshēng`).
 - **Categories** you create (icons, order, several per word), a grouped view, and **expressions / chengyu** with their literal meaning.
+- **Automatic filing**: every new word — typed in, picked up in Practice, or coming from a character — is filed by the AI in the categories that fit (看 → Verbs, 茶 → Food), with an undo. One tap files all your uncategorized words, or fills a category you just created. Lists like "Lesson 3" are left alone. Can be switched off in the add form.
 - Tone-insensitive search, plus an **AI theme search**: type "house" and get 家, 门, 床… among *your* words, even unlabelled — then save the result as a category in one tap.
 - **Classifiers** (量词) with what they count and examples (pinyin computed, including the tone changes of 一).
 - **Tests** with spaced repetition (FSRS, the algorithm behind modern Anki) or free quizzes: pinyin → meaning, meaning → pinyin, "which classifier for *animals*?", fill-in examples (*yì ＿＿ yáng* 一＿羊). Answers in pinyin (tone marks or numbers) or characters, optional "ignore tones".
@@ -174,6 +175,7 @@ supabase/
 |---|---|
 | `POST /api/practice` | correct the learner's sentence and reply in the conversation |
 | `POST /api/search` | find the learner's words related to a theme |
+| `POST /api/categorize` | file words in the learner's own categories (only adds links) |
 | `POST /api/characters` | read characters from a notebook photo, or describe a pasted list |
 | `POST /api/grammar` | draft a grammar note |
 | `POST /api/exercise`, `/api/exercise/check` | build an exercise from chosen notes; grade free translations |

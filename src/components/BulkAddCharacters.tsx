@@ -2,7 +2,9 @@
 
 import { useRef, useState } from "react";
 import { Camera, ImagePlus, ListPlus } from "lucide-react";
-import { addCharactersIfMissing } from "@/lib/db";
+import { addCharactersIfMissing, autoCategorizeQuietly } from "@/lib/db";
+import { AUTO_CATEGORIZE_FLAG } from "@/components/Categories";
+import { useStoredFlag } from "@/components/Quiz";
 import { photoToDataUrl } from "@/lib/image";
 import type { CharacterSuggestion } from "@/lib/ai/characters";
 import { Button, cx, Segmented, Spinner, Textarea } from "@/components/ui";
@@ -30,6 +32,7 @@ export default function BulkAddCharacters({ existing, onAdded }: { existing: Set
   const [rows, setRows] = useState<Row[]>([]);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState("");
+  const [autoFile] = useStoredFlag(AUTO_CATEGORIZE_FLAG, true);
   const camera = useRef<HTMLInputElement>(null);
   const gallery = useRef<HTMLInputElement>(null);
 
@@ -89,6 +92,9 @@ export default function BulkAddCharacters({ existing, onAdded }: { existing: Set
           created_at: new Date(now - i).toISOString(),
         }))
       );
+      // The ones used on their own became words (database trigger): file them in the user's categories.
+      const words = chosen.filter((r) => !r.is_radical).map((r) => r.hanzi);
+      if (autoFile && words.length) autoCategorizeQuietly({ hanzi: words });
       onAdded(chosen.length);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));

@@ -6,6 +6,9 @@ import { addCategory, deleteCategory, updateCategory } from "@/lib/db";
 import type { Category } from "@/lib/types";
 import { Button, cx, Input } from "@/components/ui";
 
+/** Device preference (localStorage): new words are filed by the AI in the categories that fit, unless switched off. */
+export const AUTO_CATEGORIZE_FLAG = "words.autoCategorize";
+
 export const CATEGORY_ICONS = [
   "🏠", "🍜", "🍎", "☕", "👪", "🧑‍🤝‍🧑", "🏫", "📚", "💼", "💰", "🛒", "🚗", "✈️", "🗺️", "🏥", "⚽",
   "🎵", "🎬", "🐼", "🌳", "☀️", "🌧️", "⏰", "📅", "🔢", "🎨", "👕", "❤️", "😊", "💬", "🗣️", "⭐",

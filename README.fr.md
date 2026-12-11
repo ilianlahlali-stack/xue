@@ -40,6 +40,7 @@ C'est une web app qu'on installe sur iPhone, sur Android (y compris les pliants,
 - **Pinyin d'abord** : le pinyin est obligatoire et affiché en gros, les caractères sont facultatifs et plus petits ; on peut donc enregistrer un mot connu seulement à l'oral.
 - Pinyin rempli automatiquement à partir des caractères, tons en chiffres acceptés (`xue2sheng1` → `xuéshēng`).
 - **Catégories** créées librement (icônes, ordre, plusieurs par mot), affichage regroupé, et **expressions / chengyu** avec leur sens littéral.
+- **Rangement automatique** : chaque nouveau mot (tapé, ajouté depuis Practice ou venu d'un caractère) est rangé par l'IA dans les catégories qui conviennent (看 → Verbes, 茶 → Nourriture), avec « Annuler ». Un bouton range d'un coup tous les mots sans catégorie, un autre complète une catégorie que tu viens de créer. Les listes comme « Leçon 3 » ne sont pas touchées. Désactivable dans le formulaire d'ajout.
 - Recherche sans tons, et **recherche par thème avec l'IA** : « maison » retrouve 家, 门, 床… parmi *tes* mots, même non classés, et le résultat devient une catégorie en un geste.
 - **Classificateurs** (量词) avec ce qu'ils comptent et des exemples (pinyin calculé, changements de ton de 一 compris).
 - **Tests** en répétition espacée (FSRS, l'algorithme d'Anki moderne) ou en quiz libre : pinyin → sens, sens → pinyin, « quel classificateur pour *les animaux* ? », exemples à trous (*yì ＿＿ yáng* 一＿羊). Réponse en pinyin (accents ou chiffres) ou en caractères, option « ignorer les tons ».
@@ -174,6 +175,7 @@ supabase/
 |---|---|
 | `POST /api/practice` | corriger la phrase de l'apprenant et répondre dans la conversation |
 | `POST /api/search` | trouver ses mots liés à un thème |
+| `POST /api/categorize` | ranger des mots dans ses propres catégories (ajoute des liens, n'en retire jamais) |
 | `POST /api/characters` | lire les caractères d'une photo de cahier, ou décrire une liste collée |
 | `POST /api/grammar` | rédiger un brouillon de fiche de grammaire |
 | `POST /api/exercise`, `/api/exercise/check` | créer un exercice à partir des fiches choisies ; corriger les traductions libres |
